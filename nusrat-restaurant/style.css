@@ -105,8 +105,8 @@ h1,h2,h3,.bye{font-family:var(--big);font-weight:500;letter-spacing:-.02em;line-
 .rows span{font-weight:400}.rows button:hover{color:var(--accent)}
 .more{display:inline-flex;align-items:center;min-height:46px;margin-top:8px;font-weight:600;text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:1px}.more:hover{color:var(--accent)}
 #tiller,.seam{opacity:var(--o,1)}.off #tiller,.off .seam{visibility:hidden}
-/* the seam: the thumb of a real slider sits on it */
-.seam{position:absolute;top:0;bottom:0;left:var(--x,50%);width:2px;margin-left:-1px;background:linear-gradient(transparent 6%,var(--accent) 22%,var(--accent) 78%,transparent)}
+/* the seam: the thumb of a real slider sits on it. Its soft ends are a tiny picture: a CSS gradient here made Chrome pause for 0.2 s when it first came near */
+.seam{position:absolute;top:0;bottom:0;left:var(--x,50%);width:2px;margin-left:-1px;background:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAACACAYAAADK+QP0AAAAPElEQVR42mP4ekibgYmBgYEIgouJgYGBl4mBgYEHlcWDSwI/C5sEB5FuGSUoI34xMTAwfCeF+EayDmIIAE79HuaiO5THAAAAAElFTkSuQmCC) 0 0/100% 100% no-repeat}
 .seam b{position:absolute;top:15vh;font:500 21px/1 var(--big);white-space:nowrap}.seam b:first-child{right:18px}.seam b:last-child{left:18px}
 #tiller{position:absolute;left:0;right:0;width:100%;top:38vh;height:64px;margin:0;appearance:none;-webkit-appearance:none;background:none;cursor:ew-resize;touch-action:pan-y;z-index:2}
 #tiller::-webkit-slider-runnable-track{background:none;height:60px}
