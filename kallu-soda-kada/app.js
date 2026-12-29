@@ -5,6 +5,9 @@
 let uiOnce;
 function pageUI() {
   if (uiOnce) return uiOnce;
+  /* the first picture with round corners makes Chrome stop for about 0.1 s: draw one now, unseen, and not in the middle of a scroll */
+  const round = [...document.querySelectorAll('main img')].find((e) => getComputedStyle(e).borderRadius !== '0px');
+  if (round) { const i = new Image(66, 66); i.alt = ''; i.setAttribute('aria-hidden', 'true'); i.fetchPriority = 'low'; i.src = round.src; i.style.cssText = `position:absolute;left:0;top:0;z-index:-1;width:66px;height:66px;opacity:.01;pointer-events:none;border-radius:${getComputedStyle(round).borderRadius}`; document.body.prepend(i); }
   const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.12 });
   document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
   const cov = new IntersectionObserver((es) => es.forEach((e) => html.classList.toggle('covered', e.isIntersecting)), { rootMargin: '0px 0px -94% 0px' }); document.querySelectorAll('[data-cover]').forEach((el) => cov.observe(el));
@@ -71,8 +74,8 @@ const rgb = (h) => [(h >> 16 & 255) / 255, (h >> 8 & 255) / 255, (h & 255) / 255
 const rnd = (seed) => { let s = seed | 0; return () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 const pick = (u) => (window.__IMG && window.__IMG[u]) || u;
 /* a weak network may drop a picture: ask three times before giving up */
-const again = async (u, n = 0) => { try { return await fetch(u); } catch (e) { if (n > 2) throw e; await new Promise((r) => setTimeout(r, 500 * 2 ** n)); return again(u, n + 1); } };
-const blobOf = async (u) => { u = pick(u); if (u.startsWith('data:')) { const [h, b] = u.split(','), s = atob(b), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return new Blob([a], { type: h.slice(5, h.indexOf(';')) }); } const r = await again(u); if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.blob(); };
+const fetchTry = async (u, n = 0) => { try { return await fetch(u); } catch (e) { if (n > 2) throw e; await new Promise((r) => setTimeout(r, 500 * 2 ** n)); return fetchTry(u, n + 1); } };
+const blobOf = async (u) => { u = pick(u); if (u.startsWith('data:')) { const [h, b] = u.split(','), s = atob(b), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return new Blob([a], { type: h.slice(5, h.indexOf(';')) }); } const r = await fetchTry(u); if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.blob(); };
 
 /* ---------------------------------------------------------------- shaders */
 const VS = `#version 300 es
@@ -92,7 +95,7 @@ void main(){ vec2 p=vUv;
  else { c=vec4(0.); float w=0., j=6.2832*fract(sin(dot(mod(gl_FragCoord.xy,vec2(977.,983.)),vec2(12.9898,78.233)))*43758.5453); for(int i=0;i<${taps};i++){ float f=float(i)+.5, r=sqrt(f/${taps}.), a=f*2.399963+j; vec4 s=tap(p+vec2(cos(a),sin(a))*r*uBlur,uLod); float k=1.+3.*pow(max(s.r,max(s.g,s.b)),6.); c+=s*k; w+=k; } c/=w; }
  float f=1.; if(uFade.x>0.)f*=smoothstep(0.,uFade.x,vUv.x); if(uFade.y>0.)f*=smoothstep(0.,uFade.y,vUv.y); if(uFade.z>0.)f*=smoothstep(0.,uFade.z,1.-vUv.x); if(uFade.w>0.)f*=smoothstep(0.,uFade.w,1.-vUv.y);
  if(uSide!=0.){ float m=smoothstep(uWp.z,uWp.z-uWp.w,length((gl_FragCoord.xy-uRes*.5)/uRes.y-uWp.xy)); f*=uSide>0.?m:1.-m; }
- c.rgb*=uExp; if(uGam!=1.&&c.a>0.)c.rgb=pow(max(c.rgb/c.a,0.),vec3(uGam))*c.a; c.rgb=mix(c.rgb,uTint.rgb*c.a,uTint.a); o=c*f*uAlpha; }`;
+ c.rgb*=uExp; if(uGam!=1.&&c.a>0.)c.rgb=pow(max(c.rgb/c.a,0.),vec3(uGam))*c.a; c.rgb=mix(c.rgb,uTint.rgb*c.a,uTint.a); c.rgb+=(fract(sin(dot(mod(gl_FragCoord.xy,vec2(977.,983.)),vec2(12.9898,78.233)))*43758.5453)-.5)*.0068*c.a; o=c*f*uAlpha; }`;
 const VS_FULL = `#version 300 es
 precision highp float; uniform float uAs; out vec2 vQ; void main(){ vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; vQ=q*vec2(uAs,1.)*.5; gl_Position=vec4(q,0.,1.); }`;
 const FS_FIELD = `#version 300 es
@@ -104,6 +107,9 @@ void main(){ vec3 c=fld(uE,uG,vQ); if(uW.z>0.){ float r=length(vQ-uW.xy); c=mix(
  if(uBd.w>0.){ float up=smoothstep(uBd.x-uBd.z,uBd.x,vQ.y), dn=smoothstep(uBd.y+uBd.z,uBd.y,vQ.y); c=mix(c,mix(uB1,uE,clamp((vQ.y-uBd.x)*2.2,0.,1.)),up*uBd.w); c=mix(c,mix(uB2,uE,clamp((uBd.y-vQ.y)*3.4,0.,1.)),dn*uBd.w); } o=vec4(c+(h(gl_FragCoord.xy)-.5)/170.,1.); }`;
 const FS_SHADE = `#version 300 es
 precision highp float; uniform vec4 uCol,uR; in vec2 vQ; out vec4 o; void main(){ float v=uR.z>.5?vQ.x:vQ.y; float a=uCol.a*smoothstep(uR.x,uR.y,v); o=vec4(uCol.rgb*a,a); }`;
+/* a light seen by the lens: brightest in the middle, no edge; strong light turns white, weak light keeps its own colour, as fire does */
+const FS_GLOW = `#version 300 es
+precision highp float; uniform vec4 uCol,uG; in vec2 vQ; out vec4 o; void main(){ float d=length(vQ-uG.xy)/uG.z, v=.6*exp(-d*d*9.)+.4*exp(-d*d*2.); vec3 c=1.-exp(-uCol.rgb*v*uG.w); o=vec4(clamp(c+(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)*.007*min(1.,v*30.),0.,1.)*uCol.a,0.); }`;
 /* small bright things: 0 sparks from a fire, 1 fizz bubbles, 2 soft lights out of focus */
 const VS_BITS = `#version 300 es
 precision highp float; uniform vec4 uC,uBox,uP; uniform float uT,uMode,uPx,uAp,uFocus; out vec2 vP; out vec4 vK;
@@ -134,7 +140,7 @@ function makeFilm(canvas) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: SNAP });
   if (!gl) throw new Error('no WebGL2 here');
   const prog = (vs, fs) => { const p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); gl.attachShader(p, h); p[t] = h; } gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) + (gl.getShaderInfoLog(p[gl.FRAGMENT_SHADER]) || '') + (gl.getShaderInfoLog(p[gl.VERTEX_SHADER]) || '')); const u = {}; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const n = gl.getActiveUniform(p, i).name; u[n] = gl.getUniformLocation(p, n); } return { p, u }; };
-  const pLayer = prog(VS, FS_LAYER(coarse ? 22 : 34)), pField = prog(VS_FULL, FS_FIELD), pBits = prog(VS_BITS, FS_BITS), pSteam = prog(VS, FS_STEAM), pShade = prog(VS_FULL, FS_SHADE);
+  const pLayer = prog(VS, FS_LAYER(coarse ? 22 : 34)), pField = prog(VS_FULL, FS_FIELD), pBits = prog(VS_BITS, FS_BITS), pSteam = prog(VS, FS_STEAM), pShade = prog(VS_FULL, FS_SHADE), pGlow = prog(VS_FULL, FS_GLOW);
   gl.bindVertexArray(gl.createVertexArray()); gl.enable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
   const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
   const F = { gl, dirty: true, view: { w: 1, h: 1, px: 1 }, cam: { x: 0, y: 0, z: 1, focus: 0, ap: 0.02 } };
@@ -142,16 +148,16 @@ function makeFilm(canvas) {
   const none = blank();
   const bitmap = async (b) => { try { return await createImageBitmap(b, { premultiplyAlpha: 'premultiply', colorSpaceConversion: 'none' }); } catch (e) { const i = new Image(); i.src = URL.createObjectURL(b); await i.decode(); return i; } };
   const put = (t, im, mip) => { gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !(window.ImageBitmap && im instanceof ImageBitmap)); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im); if (mip) { gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4); } };
-  /* one picture */
-  const wait = [];
+  /* one picture; those that come later go to the graphics card one per frame, so scrolling never catches on them */
+  const wait = []; let line = Promise.resolve(); const turn = () => (line = line.then(() => new Promise((r) => requestAnimationFrame(r))));
   F.wake = () => { wait.splice(0).forEach((f) => f()); };
-  F.pic = (url, later) => { const T = { t: blank(), w: 1, h: 1, ok: false }; T.load = () => { T.done = blobOf(url).then(bitmap).then((im) => { T.w = im.width || im.naturalWidth; T.h = im.height || im.naturalHeight; put(T.t, im, true); im.close?.(); T.ok = true; F.dirty = true; return T; }); T.done.catch((e) => console.error(String(e))); }; if (later) wait.push(T.load); else T.load(); return T; };
+  F.pic = (url, later) => { const T = { t: blank(), w: 1, h: 1, ok: false }; T.load = () => { T.done = blobOf(url).then(bitmap).then(async (im) => { if (later) await turn(); T.w = im.width || im.naturalWidth; T.h = im.height || im.naturalHeight; put(T.t, im, true); im.close?.(); T.ok = true; F.dirty = true; return T; }); T.done.catch((e) => console.error(String(e))); }; if (later) wait.push(T.load); else T.load(); return T; };
   /* a clip as pictures: name-00.webp, name-01.webp ... Frames load from coarse to fine, decode ahead of the scroll, and
      between two frames both are shown, each moved by the measured camera move (info.m), so slow scrolling glides. */
   F.clip = (name, n, info) => {
     const S = { ok: false, w: 1, h: 1, n }, blob = [], bm = new Map(), busy = new Set(), tx = [], file = (i) => `${name}-${String(i).padStart(2, '0')}.webp`; let last = 0, used = 0;
     const order = [0]; for (let q = 1 << Math.ceil(Math.log2(n)); q >= 1; q >>= 1) for (let i = 0; i < n; i += q) if (!order.includes(i)) order.push(i); if (order.indexOf(n - 1) > 1) { order.splice(order.indexOf(n - 1), 1); order.splice(1, 0, n - 1); }
-    const cap = coarse ? 16 : 36, near = (x) => { let b = -1, d = 1e9; for (const q of bm.keys()) if (Math.abs(q - x) < d) { d = Math.abs(q - x); b = q; } return b; };
+    const cap = info.cap || (coarse ? 16 : 36), near = (x) => { let b = -1, d = 1e9; for (const q of bm.keys()) if (Math.abs(q - x) < d) { d = Math.abs(q - x); b = q; } return b; };
     const dec = (i) => { if (i < 0 || i >= n || !blob[i] || bm.has(i) || busy.has(i)) return; busy.add(i); bitmap(blob[i]).then((im) => { busy.delete(i); bm.set(i, im); if (bm.size > cap) { let far = i, fd = -1; for (const k of bm.keys()) { const d = Math.abs(k - last); if (d > fd) { fd = d; far = k; } } bm.get(far).close?.(); bm.delete(far); } F.dirty = true; }); };
     const tex = (i) => { let q = tx.find((c) => c.i === i); if (!q) { const im = bm.get(i); if (!im) return null; if (tx.length < 5) tx.push(q = { T: { t: blank(), ok: true } }); else q = tx.reduce((a, b) => (a.used < b.used ? a : b)); put(q.T.t, im, false); q.T.w = im.width; q.T.h = im.height; q.i = i; } q.used = ++used; return q.T; };
     S.draw = (k, fn) => { const x = sat(k) * (n - 1), i = Math.min(n - 2, Math.floor(x)), f = x - i, dir = x >= last ? 1 : -1; last = x; dec(i); dec(i + 1); for (let q = 1; q < 8; q++) dec(i + q * dir); const a = tex(i), b = f > 0.004 ? tex(i + 1) : null, [z, ox, oy] = info.m[i];
@@ -168,7 +174,12 @@ function makeFilm(canvas) {
   /* the studio: e edge colour, g glow colour, at [x, y, radius, strength], floor [line, strength], to {e, g, wipe:[x, y, radius, softness]} */
   F.field = ({ e, g, at = [0, 0, 0.8, 1], floor, to, band }) => { const u = use(pField); gl.disable(gl.BLEND); gl.uniform1f(u.uAs, F.view.w / F.view.h); gl.uniform3fv(u.uE, e); gl.uniform3fv(u.uG, g); gl.uniform3fv(u.uE2, to ? to.e : e); gl.uniform3fv(u.uG2, to ? to.g : g); gl.uniform4f(u.uGl, ...at); gl.uniform4f(u.uFl, floor ? floor[0] : 0, floor ? floor[1] : 0, 0, 0); gl.uniform4f(u.uW, ...(to ? to.wipe : [0, 0, 0, 1])); gl.uniform4f(u.uBd, ...(band ? [band.top, band.bottom, band.soft, 1] : [0, 0, 1, 0])); gl.uniform3fv(u.uB1, band ? band.c1 : e); gl.uniform3fv(u.uB2, band ? band.c2 : e); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.enable(gl.BLEND); };
   /* darken (or tint) one side for text: c colour, a strength, from/to in screen heights, x: left-right instead of up-down */
+  /* a graphics card finishes a program only at its first use, and that can hold a frame for a quarter of a second: use each one once, on one pixel, while the first picture is at rest */
+  const cold = [pGlow, pBits, pShade, pLayer, pField];
+  F.warm = () => { const P = cold.pop(); if (!P) return false; use(P); blend(); gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, 1, 1); if (P === pBits) gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 1); else gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disable(gl.SCISSOR_TEST); return true; };
   F.shade = ({ c, a, from, to, x }) => { if (a <= 0.003) return; const u = use(pShade); blend(); gl.uniform1f(u.uAs, F.view.w / F.view.h); gl.uniform4f(u.uCol, ...c, a); gl.uniform4f(u.uR, from, to, x ? 1 : 0, 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
+  /* a light at x, y: r its reach, c its colour, k how hard it burns (fade it with k, not with a: then it dims like a flame), a how much of it */
+  F.glow = ({ x, y, r, c, k = 1, a = 1 }) => { if (a <= 0.003) return; const u = use(pGlow); blend('screen'); gl.uniform1f(u.uAs, F.view.w / F.view.h); gl.uniform4f(u.uCol, ...c, Math.min(1, a)); gl.uniform4f(u.uG, x, y, r, k); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
   F.layer = (T, o) => {
     if (!T || !T.ok) return; const a = o.a ?? 1; if (a <= 0.002) return;
     const z = o.z || 0, c = F.cam, d = c.z - z; if (d < 0.05) return;
@@ -215,7 +226,7 @@ async function roll(build, ui) {
     const settled = Math.abs(ptrX - px) + Math.abs(ptrY - py) < 0.002 || flags.reduce, st = story(ys);
     if (!F.dirty && !first && !force && was === ys && settled && (flags.reduce || !(o.live && o.live(st)))) { ui.chapter(real); idle = true; return; }
     if (!flags.reduce && !CAPTURE) t += dt; if (!flags.reduce) { px += (ptrX - px) * 0.05; py += (ptrY - py) * 0.05; }
-    F.dirty = false; F.t = t; F.cam.x = F.cam.y = 0; F.cam.z = 1; F.cam.focus = 0; F.begin(); o.tick({ t, dt, s: flags.reduce ? still(st) : st, px, py, stacked: isStacked(), view, A: view.w / view.h }, F); words(real); ui.chapter(real);
+    F.dirty = false; F.t = t; F.cam.x = F.cam.y = 0; F.cam.z = 1; F.cam.focus = 0; F.begin(); if (!first && F.warm()) F.dirty = true; o.tick({ t, dt, s: flags.reduce ? still(st) : st, px, py, stacked: isStacked(), view, A: view.w / view.h }, F); words(real); ui.chapter(real);
     if (idle) idle = false; else if (!SNAP) { frames++; if (dt > 0.026) slow++; if (frames >= 80) { if (slow > 36 && dpr > 1 && now - lastAdapt > 2500) { dpr = Math.max(1, dpr - 0.3); size(); lastAdapt = now; } frames = 0; slow = 0; } }
     if (first) { first = false; requestAnimationFrame(() => html.classList.add('gl-live')); }
   }
